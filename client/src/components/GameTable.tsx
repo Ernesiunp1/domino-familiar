@@ -305,7 +305,9 @@ export const GameTable: React.FC<GameTableProps> = ({
           <div className="text-center space-y-2 p-5 rounded-2xl bg-emerald-950/35 border border-dashed border-emerald-700/50 max-w-xs">
             <p className="text-sm font-semibold text-emerald-100">
               {room.roundNumber === 1
-                ? "Primera mano: sale quien tenga el doble 6"
+                ? room.playerCount < 4
+                  ? `El jugador ${room.players[room.starterSeat ?? 0]?.name ?? "Jugador"} inicia por tener la ficha más alta`
+                  : "Primera mano: sale quien tenga el doble 6"
                 : `Mano #${room.roundNumber}: mesa lista`}
             </p>
             <p className="text-xs text-emerald-300/75">

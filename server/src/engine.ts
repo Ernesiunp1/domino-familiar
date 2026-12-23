@@ -58,26 +58,26 @@ export function findStarterSeatRound1(hands: Tile[][]): {
   starterSeat: SeatIndex;
   requiredTileId: string | null;
 } {
-  // Check doubles from 6-6 down to 0-0
-  for (let v = 6; v >= 0; v--) {
-    const id = `${v}-${v}`;
+  if (hands.length === 4) {
+    // 4-player mode: double-6 holder starts and must play 6-6
     for (let s = 0; s < hands.length; s++) {
-      if (hands[s].some((t) => t.id === id)) {
+      if (hands[s].some((t) => t.id === "6-6")) {
         return {
           starterSeat: s as SeatIndex,
-          requiredTileId: id === "6-6" ? "6-6" : null,
+          requiredTileId: "6-6",
         };
       }
     }
   }
-  // Fallback if no doubles were dealt (possible in 2 or 3 player mode)
+
+  // Fewer than 4 players (or fallback): seat with the highest tile starts, no forced tile
   let bestSeat: SeatIndex = 0;
-  let bestPips = -1;
+  let bestScore = -1;
   for (let s = 0; s < hands.length; s++) {
     for (const tile of hands[s]) {
-      const pips = tile.a + tile.b;
-      if (pips > bestPips) {
-        bestPips = pips;
+      const score = (tile.a + tile.b) * 10 + (tile.a === tile.b ? 1 : 0);
+      if (score > bestScore) {
+        bestScore = score;
         bestSeat = s as SeatIndex;
       }
     }
@@ -142,7 +142,7 @@ export function startNextRound(
 
 export function getPlayableSides(state: EngineState, tile: Tile): BoardSide[] {
   if (state.board.length === 0) {
-    if (state.roundNumber === 1) {
+    if (state.roundNumber === 1 && state.playerCount === 4) {
       const hasDoubleSix = state.hands.some((h) => h.some((t) => t.id === "6-6"));
       if (hasDoubleSix && tile.id !== "6-6") {
         return [];

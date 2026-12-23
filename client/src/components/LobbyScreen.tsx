@@ -291,7 +291,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </button>
         ) : (
           <p className="text-center text-xs text-emerald-200/70 py-2">
-            Esperando a que el anfitrión inicie la partida cuando estén los {room.playerCount}...
+            {room.playerCount < 4
+              ? `La partida iniciará automáticamente cuando los ${room.playerCount} estén listos.`
+              : `Esperando a que el anfitrión inicie la partida cuando estén los ${room.playerCount}...`}
           </p>
         )}
       </div>

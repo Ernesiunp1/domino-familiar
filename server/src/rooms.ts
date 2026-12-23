@@ -285,6 +285,16 @@ export class RoomManager {
     return room;
   }
 
+  private initializeMatch(room: Room, prefix = "¡Inicia la partida!"): void {
+    room.engine = createNewMatch(room.playerCount);
+    const starterName = room.seats[room.engine.starterSeat]?.name ?? "Jugador";
+    const message =
+      room.playerCount < 4
+        ? `${prefix} El jugador ${starterName} inicia por tener la ficha más alta.`
+        : `${prefix} Sale ${starterName} con el doble 6.`;
+    this.addSystemMessage(room, message);
+  }
+
   toggleReady(code: string, playerId: string): Room {
     const room = this.getRoom(code);
     if (!room) throw new Error("Sala no encontrada.");
@@ -295,6 +305,14 @@ export class RoomManager {
 
     const player = room.seats[seat]!;
     player.ready = !player.ready;
+
+    if (
+      room.playerCount < 4 &&
+      room.seats.every((s) => s !== null && s.ready)
+    ) {
+      this.initializeMatch(room);
+    }
+
     return room;
   }
 
@@ -308,15 +326,7 @@ export class RoomManager {
       throw new Error(`Se necesitan ${room.playerCount} jugadores en la mesa para iniciar.`);
     }
 
-    room.engine = createNewMatch(room.playerCount);
-    const starterName = room.seats[room.engine.starterSeat]?.name ?? "Jugador";
-    const hasSix = room.engine.hands[room.engine.starterSeat].some((t) => t.id === "6-6");
-    this.addSystemMessage(
-      room,
-      hasSix
-        ? `¡Inicia la partida! Sale ${starterName} con el doble 6.`
-        : `¡Inicia la partida! Sale ${starterName}.`
-    );
+    this.initializeMatch(room);
     return room;
   }
 
@@ -459,12 +469,7 @@ export class RoomManager {
 
     room.abandonedSeat = null;
     room.abandonmentLoss = null;
-    room.engine = createNewMatch(room.playerCount);
-    const starterName = room.seats[room.engine.starterSeat]?.name ?? "Jugador";
-    this.addSystemMessage(
-      room,
-      `¡Nueva partida! Sale ${starterName}.`
-    );
+    this.initializeMatch(room, "¡Nueva partida!");
     return room;
   }
 

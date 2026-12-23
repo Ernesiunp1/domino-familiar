@@ -6,6 +6,8 @@ import {
   createFullSet,
   createNewMatch,
   drawFromBoneyard,
+  findStarterSeatRound1,
+  getPlayableSides,
   passTurn,
   playTile,
   startNextRound,
@@ -231,5 +233,42 @@ describe("Dominoes Engine", () => {
     const afterPlay = playTile(afterDraw, 0, "2-6", "left");
     assert.equal(afterPlay.leftEnd, 6);
     assert.equal(afterPlay.currentTurn, 1);
+  });
+
+  it("in <4 player games, starter has the highest tile and can play any tile first", () => {
+    const { starterSeat, requiredTileId } = findStarterSeatRound1([
+      [t(0, 1), t(4, 5)],
+      [t(6, 5), t(1, 2)],
+    ]);
+    assert.equal(starterSeat, 1);
+    assert.equal(requiredTileId, null);
+
+    const state: EngineState = {
+      playerCount: 2,
+      isTeamMode: false,
+      roundNumber: 1,
+      phase: "playing",
+      scores: [0, 0],
+      targetScore: 100,
+      starterSeat: 1,
+      currentTurn: 1,
+      hands: [
+        [t(0, 1), t(4, 5)],
+        [t(6, 6), t(1, 2)],
+      ],
+      boneyard: [],
+      board: [],
+      leftEnd: null,
+      rightEnd: null,
+      consecutivePasses: 0,
+      lastRoundResult: null,
+      winnerTeam: null,
+    };
+
+    // Even if starter holds 6-6 in 2-player mode, they can start with any tile (e.g. 1-2)
+    assert.deepEqual(getPlayableSides(state, t(1, 2)), ["left"]);
+    const after = playTile(state, 1, "1-2", "left");
+    assert.equal(after.board.length, 1);
+    assert.equal(after.currentTurn, 0);
   });
 });

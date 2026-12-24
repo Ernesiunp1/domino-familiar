@@ -24,6 +24,7 @@ import { LobbyScreen } from "./components/LobbyScreen";
 import { GameTable } from "./components/GameTable";
 import { ChatDrawer } from "./components/ChatDrawer";
 import { AlertCardModal } from "./components/AlertCardModal";
+import { playChatAlert, unlockAudio } from "./sound";
 
 interface AckResponse {
   ok: boolean;
@@ -64,7 +65,18 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
   const [unreadChat, setUnreadChat] = useState(0);
   const [alertModal, setAlertModal] = useState<AlertState | null>(null);
   const lastChatCountRef = useRef(0);
+  const lastRoomCodeRef = useRef<string | null>(null);
   const phaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const handleUnlock = () => unlockAudio();
+    window.addEventListener("pointerdown", handleUnlock, { passive: true });
+    window.addEventListener("keydown", handleUnlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", handleUnlock);
+      window.removeEventListener("keydown", handleUnlock);
+    };
+  }, []);
 
   useEffect(() => {
     const rawHash = window.location.hash;
@@ -158,6 +170,8 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
     const onDisconnect = () => setConnected(false);
 
     const onRoomState = (nextRoom: ClientRoomView) => {
+      const sameRoom = lastRoomCodeRef.current === nextRoom.roomCode;
+      lastRoomCodeRef.current = nextRoom.roomCode;
       phaseRef.current = nextRoom.phase;
       setRoom(nextRoom);
       setTournament(null);
@@ -165,12 +179,18 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
       setError(null);
 
       const newCount = nextRoom.chat.length;
-      if (!chatOpen && newCount > lastChatCountRef.current) {
-        const added = nextRoom.chat
+      if (sameRoom && newCount > lastChatCountRef.current) {
+        const addedMessages = nextRoom.chat
           .slice(lastChatCountRef.current)
-          .filter((m) => !m.system).length;
-        if (added > 0) {
-          setUnreadChat((prev) => prev + added);
+          .filter((m) => !m.system);
+        const fromOthers = addedMessages.filter(
+          (m) => m.senderSeat !== nextRoom.mySeat
+        );
+        if (fromOthers.length > 0) {
+          playChatAlert();
+        }
+        if (!chatOpen && addedMessages.length > 0) {
+          setUnreadChat((prev) => prev + addedMessages.length);
         }
       }
       lastChatCountRef.current = newCount;
@@ -345,6 +365,7 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
     socket.emit("leave_room", { roomCode: room.roomCode, playerId }, () => {
       setStoredRoomCode("");
       setRoom(null);
+      lastRoomCodeRef.current = null;
       lastChatCountRef.current = 0;
       setUnreadChat(0);
     });

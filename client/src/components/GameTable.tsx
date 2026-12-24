@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -9,10 +9,14 @@ import {
   Share2,
   SkipForward,
   Trophy,
+  Volume2,
+  VolumeX,
   WifiOff,
 } from "lucide-react";
 import type { BoardSide, ClientRoomView, PublicPlayer, SeatIndex } from "../types";
 import { DominoTile } from "./DominoTile";
+import { DominoBoard } from "./DominoBoard";
+import { isSoundMuted, playTurnAlert, setSoundMuted } from "../sound";
 
 interface GameTableProps {
   room: ClientRoomView;
@@ -84,6 +88,7 @@ export const GameTable: React.FC<GameTableProps> = ({
 }) => {
   const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
   const [copiedReplace, setCopiedReplace] = useState(false);
+  const [muted, setMuted] = useState(() => isSoundMuted());
 
   const mySeat = (room.mySeat ?? 0) as SeatIndex;
   const rightSeat = ((mySeat + 1) % 4) as SeatIndex;
@@ -93,6 +98,23 @@ export const GameTable: React.FC<GameTableProps> = ({
   const myTeam = (mySeat % 2) as 0 | 1;
   const isMyTurn = room.phase === "playing" && room.currentTurn === mySeat;
   const isHost = room.hostPlayerId === room.myPlayerId;
+  const prevTurnKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const turnKey = isMyTurn
+      ? `${room.roomCode}:${room.roundNumber}:${room.currentTurn}`
+      : null;
+    if (isMyTurn && turnKey !== prevTurnKeyRef.current) {
+      playTurnAlert();
+    }
+    prevTurnKeyRef.current = turnKey;
+  }, [isMyTurn, room.roomCode, room.roundNumber, room.currentTurn]);
+
+  const handleToggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setSoundMuted(next);
+  };
 
   const selectedSides = selectedTileId
     ? room.playableSidesByTile[selectedTileId] ?? []
@@ -230,19 +252,34 @@ export const GameTable: React.FC<GameTableProps> = ({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={onOpenChat}
-          className="relative p-2 rounded-xl bg-emerald-900/60 border border-emerald-700/50 text-emerald-100"
-          title="Abrir chat"
-        >
-          <MessageCircle className="w-4 h-4" />
-          {unreadChat > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
-              {unreadChat}
-            </span>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            className="p-2 rounded-xl bg-emerald-950/70 border border-emerald-800/50 text-emerald-200 hover:text-white"
+            title={muted ? "Activar sonidos" : "Silenciar sonidos"}
+          >
+            {muted ? (
+              <VolumeX className="w-4 h-4 text-rose-300" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenChat}
+            className="relative p-2 rounded-xl bg-emerald-900/60 border border-emerald-700/50 text-emerald-100"
+            title="Abrir chat"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {unreadChat > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+                {unreadChat}
+              </span>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Other Players Bar */}
@@ -319,35 +356,11 @@ export const GameTable: React.FC<GameTableProps> = ({
             </p>
           </div>
         ) : (
-          <div className="w-full max-w-3xl flex flex-col items-center gap-2">
-            {/* Ends indicator */}
-            <div className="flex items-center justify-between w-full max-w-md text-xs px-2">
-              <span className="px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-200">
-                Extremo Izq:{" "}
-                <strong className="text-amber-300 text-sm">{room.leftEnd}</strong>
-              </span>
-              <span className="text-[11px] text-emerald-300/60">
-                {room.board.length} fichas en mesa
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-700/50 text-emerald-200">
-                Extremo Der:{" "}
-                <strong className="text-amber-300 text-sm">{room.rightEnd}</strong>
-              </span>
-            </div>
-
-            {/* Wrapping chain of tiles */}
-            <div className="w-full bg-[#09241b]/65 border border-emerald-800/40 rounded-2xl p-3 flex flex-wrap items-center justify-center gap-1.5">
-              {room.board.map((tile, idx) => (
-                <DominoTile
-                  key={`${tile.id}-${idx}`}
-                  first={tile.left}
-                  second={tile.right}
-                  orientation={tile.isDouble ? "vertical" : "horizontal"}
-                  size="xs"
-                />
-              ))}
-            </div>
-          </div>
+          <DominoBoard
+            board={room.board}
+            leftEnd={room.leftEnd}
+            rightEnd={room.rightEnd}
+          />
         )}
       </main>
 

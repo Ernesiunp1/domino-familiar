@@ -1,9 +1,11 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { GoogleLogin } from "@react-oauth/google";
+import { SERVER_URL } from "../socket";
 
 interface LoginScreenProps {
   googleConfigured: boolean;
   connected: boolean;
+  authLoading?: boolean;
   invitedRoomCode?: string;
   invitedTeam?: "A" | "B";
   error: string | null;
@@ -15,6 +17,7 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   googleConfigured,
   connected,
+  authLoading = false,
   invitedRoomCode,
   invitedTeam,
   error,
@@ -23,6 +26,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   onFallbackGuestLogin,
 }) => {
   const [guestName, setGuestName] = useState("");
+  const isMobile = useMemo(() => {
+    if (typeof navigator === "undefined") return false;
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
+      navigator.userAgent
+    );
+  }, []);
+  const googleRedirectUri = useMemo(() => {
+    if (SERVER_URL) {
+      return `${SERVER_URL.replace(/\/+$/, "")}/auth/google/redirect`;
+    }
+    return `${window.location.origin}/auth/google/redirect`;
+  }, []);
+  const returnToUrl = useMemo(() => {
+    return `${window.location.origin}${window.location.pathname}${window.location.search}`;
+  }, []);
 
   return (
     <div className="min-h-full flex flex-col items-center justify-center p-4 bg-gradient-to-b from-[#0f3d2e] via-[#0b2b20] to-[#071d15]">
@@ -63,20 +81,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
           {googleConfigured ? (
             <div className="flex flex-col items-center gap-3 py-2">
-              <GoogleLogin
-                onSuccess={(res) => {
-                  if (res.credential) {
-                    onGoogleCredential(res.credential);
-                  } else {
-                    onGoogleError();
-                  }
-                }}
-                onError={onGoogleError}
-                theme="filled_black"
-                shape="pill"
-                size="large"
-                text="continue_with"
-              />
+              {authLoading ? (
+                <div className="text-sm text-emerald-100 bg-emerald-500/15 border border-emerald-400/30 rounded-xl px-4 py-3 text-center w-full">
+                  Verificando tu cuenta de Google...
+                </div>
+              ) : isMobile ? (
+                <GoogleLogin
+                  onSuccess={(res) => {
+                    if (res.credential) {
+                      onGoogleCredential(res.credential);
+                    } else {
+                      onGoogleError();
+                    }
+                  }}
+                  onError={onGoogleError}
+                  ux_mode="redirect"
+                  login_uri={googleRedirectUri}
+                  state={returnToUrl}
+                  theme="filled_black"
+                  shape="pill"
+                  size="large"
+                  text="continue_with"
+                />
+              ) : (
+                <GoogleLogin
+                  onSuccess={(res) => {
+                    if (res.credential) {
+                      onGoogleCredential(res.credential);
+                    } else {
+                      onGoogleError();
+                    }
+                  }}
+                  onError={onGoogleError}
+                  ux_mode="popup"
+                  theme="filled_black"
+                  shape="pill"
+                  size="large"
+                  text="continue_with"
+                />
+              )}
               <p className="text-[11px] text-emerald-300/70 text-center">
                 Elige tu correo de Gmail para entrar con tu nombre y foto.
               </p>

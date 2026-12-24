@@ -56,6 +56,7 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
   const urlPreferredTeam = urlParams.equipo;
 
   const [connected, setConnected] = useState(socket.connected);
+  const [authLoading, setAuthLoading] = useState(false);
   const [room, setRoom] = useState<ClientRoomView | null>(null);
   const [tournament, setTournament] = useState<TournamentStateView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +65,64 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
   const [alertModal, setAlertModal] = useState<AlertState | null>(null);
   const lastChatCountRef = useRef(0);
   const phaseRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const rawHash = window.location.hash;
+    if (!rawHash || rawHash.length <= 1) return;
+
+    const hashParams = new URLSearchParams(rawHash.slice(1));
+    const authCode = hashParams.get("google_auth_code");
+    const authError = hashParams.get("google_auth_error");
+    if (!authCode && !authError) return;
+
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}`
+    );
+
+    if (authError) {
+      setAlertModal({
+        title: "Error con Google",
+        message: authError,
+        variant: "warning",
+      });
+      return;
+    }
+
+    if (authCode) {
+      setAuthLoading(true);
+      fetch(`${SERVER_URL}/auth/google/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: authCode }),
+      })
+        .then((r) => r.json())
+        .then((data: { ok: boolean; user?: AuthUser; error?: string }) => {
+          if (!data.ok || !data.user) {
+            setAlertModal({
+              title: "Error con Google",
+              message: data.error ?? "No se pudo iniciar sesión con Google.",
+              variant: "warning",
+            });
+            return;
+          }
+          setAuthUser(data.user);
+          setStoredAuthUser(data.user);
+          setStoredName(data.user.name);
+        })
+        .catch(() => {
+          setAlertModal({
+            title: "Error de conexión",
+            message: "No se pudo completar el inicio de sesión con Google.",
+            variant: "warning",
+          });
+        })
+        .finally(() => {
+          setAuthLoading(false);
+        });
+    }
+  }, []);
 
   useEffect(() => {
     const onConnect = () => {
@@ -158,6 +217,7 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
 
   const handleGoogleCredential = async (credential: string) => {
     setError(null);
+    setAuthLoading(true);
     try {
       const response = await fetch(`${SERVER_URL}/auth/google`, {
         method: "POST",
@@ -186,6 +246,8 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
         message: "No se pudo verificar la cuenta de Google con el servidor.",
         variant: "warning",
       });
+    } finally {
+      setAuthLoading(false);
     }
   };
 
@@ -294,6 +356,7 @@ export function App({ googleConfigured = false }: { googleConfigured?: boolean }
         <LoginScreen
           googleConfigured={googleConfigured}
           connected={connected}
+          authLoading={authLoading}
           invitedRoomCode={urlRoomCode}
           invitedTeam={urlPreferredTeam}
           error={error}

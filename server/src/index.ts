@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import cors from "cors";
 import { createServer } from "node:http";
@@ -16,6 +17,77 @@ const googleClient = GOOGLE_CLIENT_ID ? new OAuth2Client(GOOGLE_CLIENT_ID) : nul
 const app = express();
 app.use(cors({ origin: CLIENT_ORIGIN }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+interface VerifiedGoogleUser {
+  playerId: string;
+  name: string;
+  email: string;
+  avatarUrl: string;
+}
+
+const pendingAuthSessions = new Map<
+  string,
+  { user: VerifiedGoogleUser; expiresAt: number }
+>();
+
+function cleanupExpiredAuthSessions(): void {
+  const now = Date.now();
+  for (const [code, entry] of pendingAuthSessions.entries()) {
+    if (entry.expiresAt <= now) {
+      pendingAuthSessions.delete(code);
+    }
+  }
+}
+
+async function verifyGoogleCredential(credential: string): Promise<VerifiedGoogleUser> {
+  if (!googleClient || !GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID.startsWith("PEGA_AQUI")) {
+    throw new Error("GOOGLE_CLIENT_ID no está configurado en server/.env.");
+  }
+  if (!credential) {
+    throw new Error("Falta el token de Google.");
+  }
+
+  const ticket = await googleClient.verifyIdToken({
+    idToken: credential,
+    audience: GOOGLE_CLIENT_ID,
+  });
+  const payload = ticket.getPayload();
+  if (!payload?.sub) {
+    throw new Error("Token de Google inválido.");
+  }
+
+  const displayName = (payload.given_name || payload.name || "Jugador")
+    .trim()
+    .slice(0, 20);
+
+  return {
+    playerId: `google-${payload.sub}`,
+    name: displayName,
+    email: payload.email ?? "",
+    avatarUrl: payload.picture ?? "",
+  };
+}
+
+function resolveSafeReturnUrl(rawState: unknown): string {
+  const fallback = CLIENT_ORIGIN !== "*" ? CLIENT_ORIGIN : "/";
+  if (typeof rawState !== "string" || !rawState) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(rawState);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return fallback;
+    }
+    if (CLIENT_ORIGIN !== "*" && !rawState.startsWith(CLIENT_ORIGIN)) {
+      return fallback;
+    }
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return fallback;
+  }
+}
 
 app.get("/health", (_req, res) => {
   res.json({ ok: true, service: "domino-familiar-server" });
@@ -37,32 +109,49 @@ app.post("/auth/google", async (req, res) => {
   }
 
   try {
-    const ticket = await googleClient.verifyIdToken({
-      idToken: credential,
-      audience: GOOGLE_CLIENT_ID,
-    });
-    const payload = ticket.getPayload();
-    if (!payload?.sub) {
-      res.status(401).json({ ok: false, error: "Token de Google inválido." });
-      return;
-    }
-
-    const displayName = (payload.given_name || payload.name || "Jugador")
-      .trim()
-      .slice(0, 20);
-
-    res.json({
-      ok: true,
-      user: {
-        playerId: `google-${payload.sub}`,
-        name: displayName,
-        email: payload.email ?? "",
-        avatarUrl: payload.picture ?? "",
-      },
-    });
+    const user = await verifyGoogleCredential(credential);
+    res.json({ ok: true, user });
   } catch {
     res.status(401).json({ ok: false, error: "No se pudo verificar la cuenta de Google." });
   }
+});
+
+app.post("/auth/google/redirect", async (req, res) => {
+  const returnUrl = resolveSafeReturnUrl(req.body?.state);
+  const credential = typeof req.body?.credential === "string" ? req.body.credential : "";
+
+  try {
+    const user = await verifyGoogleCredential(credential);
+    cleanupExpiredAuthSessions();
+    const code = randomUUID();
+    pendingAuthSessions.set(code, {
+      user,
+      expiresAt: Date.now() + 2 * 60 * 1000,
+    });
+    res.redirect(303, `${returnUrl}#google_auth_code=${encodeURIComponent(code)}`);
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "No se pudo verificar la cuenta de Google.";
+    res.redirect(303, `${returnUrl}#google_auth_error=${encodeURIComponent(message)}`);
+  }
+});
+
+app.post("/auth/google/session", (req, res) => {
+  cleanupExpiredAuthSessions();
+  const code = typeof req.body?.code === "string" ? req.body.code : "";
+  if (!code) {
+    res.status(400).json({ ok: false, error: "Falta el código de sesión." });
+    return;
+  }
+
+  const entry = pendingAuthSessions.get(code);
+  pendingAuthSessions.delete(code);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    res.status(401).json({ ok: false, error: "La sesión de Google expiró. Intenta de nuevo." });
+    return;
+  }
+
+  res.json({ ok: true, user: entry.user });
 });
 
 const httpServer = createServer(app);
